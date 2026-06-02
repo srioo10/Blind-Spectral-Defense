@@ -99,13 +99,3 @@ These results are from the local experimental pipeline and should be reproduced 
 ## Notes for GitHub
 
 Generated files such as `__pycache__/`, `.pyc`, local datasets, checkpoints, and large `.npy` artifacts should generally be excluded from normal commits unless they are intentionally published as reproducibility assets.
-
-## Citation
-
-```bibtex
-@article{blind_spectral_defense,
-  title={Blind Spectral Defense: Adaptive Filter Selection Without Attack Knowledge},
-  author={Sooraj S},
-  year={2026}
-}
-```
