@@ -1,8 +1,12 @@
 # Blind Spectral Defense
 
-Blind Spectral Defense is a research prototype for adaptive adversarial-image defense. It estimates perturbation structure without knowing the attack type, scores candidate filters using a selectivity ratio, and applies the filter predicted to suppress the attack while preserving image content.
+**Cleans adversarial images before they reach the classifier, without knowing which attack was used. It estimates the attack's noise spectrum from the model's gradients and picks the filter that removes that noise while keeping the image.**
 
-The project includes the full experiment pipeline, a reusable `blind_defense` Python module, paper-style figures, and a Gradio demo.
+![Attacked images before and after the chosen filter](paper_figures/fig5_visual_grid.png)
+
+Most input-filter defenses apply one fixed filter to every image. Attacks differ, though: some hide noise in fine texture, others in smoother patterns. This project scores four classic filters (low-pass, Gaussian, median, bilateral) per image with a selectivity ratio, `S_sel = attack overlap / image destruction`, and applies the best one.
+
+Companion to [WaveFence](https://github.com/srioo10/WaveFence), which looks at the same frequency view from the model's side.
 
 ## Highlights
 
@@ -26,7 +30,7 @@ The project includes the full experiment pipeline, a reusable `blind_defense` Py
 |-- phase6_validation.py        # Defense validation and ablations
 |-- phase7_figures.py           # Paper figure generation
 |-- paper_figures/              # Final figures
-|-- FINAL_PROJECT_REPORT.md     # Project report
+|-- docs/                       # Project report and figure notes
 |-- requirements.txt            # Python dependencies
 ```
 
@@ -86,7 +90,7 @@ defended_image = result["defended_image"]
 
 ## Reported Results
 
-From the included project report:
+From the project report (CIFAR-10, ResNet18):
 
 - Baseline CIFAR-10 model accuracy: 94.70%
 - Average blind-estimation improvement over random baseline: 45% KL reduction
@@ -96,6 +100,4 @@ From the included project report:
 
 These results are from the local experimental pipeline and should be reproduced before using the method as a benchmark claim.
 
-## Notes for GitHub
-
-Generated files such as `__pycache__/`, `.pyc`, local datasets, checkpoints, and large `.npy` artifacts should generally be excluded from normal commits unless they are intentionally published as reproducibility assets.
+Full write-up: [`docs/FINAL_PROJECT_REPORT.md`](docs/FINAL_PROJECT_REPORT.md).
