@@ -4,17 +4,15 @@ A deployable adversarial defense system that selects optimal filters **without k
 
 ## Quick Start
 
-### Install dependencies
-```bash
-pip install -r requirements.txt
-```
+### Install
+From the repository root: `pip install -e .`, then build `project_data/` as the main README says.
 
 ### Launch Gradio app
 ```bash
-python -m blind_defense.app
+blind-defense
 ```
 
-Opens at `http://localhost:7860`
+Opens at `http://127.0.0.1:7860`
 
 ### Python API
 ```python

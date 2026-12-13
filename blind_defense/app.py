@@ -5,6 +5,7 @@ Run: python -m blind_defense.app
 """
 
 import gc
+import os
 import json
 import zipfile
 import tempfile
@@ -226,30 +227,20 @@ def _batch_defend_impl(file_list):
     results_json = json.dumps(results, indent=2)
     zip_path     = None
     try:
-        # Save to temp directory (Gradio allows this) + also save to Downloads
+        # temp dir is served by Gradio; the user gets the file from the download button
         temp_dir = tempfile.gettempdir()
         zip_path = str(Path(temp_dir) / "batch_results.zip")
-        
-        # Also save to Downloads for user convenience
-        downloads_dir = Path.home() / "Downloads"
-        downloads_dir.mkdir(exist_ok=True, parents=True)
-        downloads_zip = str(downloads_dir / "batch_results.zip")
-        
+
         buf = BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("results.json", results_json)
         buf.seek(0)
         zip_data = buf.getvalue()
         
-        # Save to both temp (for Gradio) and Downloads (for user)
         with open(zip_path, "wb") as f:
-            f.write(zip_data)
-        with open(downloads_zip, "wb") as f:
             f.write(zip_data)
             
         print(f"✓ Batch ZIP saved to temp: {zip_path}")
-        print(f"✓ Batch ZIP also saved to: {downloads_zip}")
-        summary += f"\n✓ ZIP also saved to: {downloads_zip}"
     except Exception as e:
         print(f"✗ ZIP creation failed: {e}")
         summary += f"\n⚠️  Failed to create ZIP: {e}"
@@ -607,8 +598,10 @@ def create_interface():
     return demo
 
 
+def main():
+    # localhost only and no public share link by default
+    create_interface().launch(server_name=os.environ.get("BLIND_DEFENSE_HOST", "127.0.0.1"), server_port=7860)
+
+
 if __name__ == "__main__":
-    interface = create_interface()
-    downloads_dir = str(Path.home() / "Downloads")
-    interface.launch(share=True, server_name="0.0.0.0", server_port=7860, 
-                     allowed_paths=[downloads_dir])
+    main()

@@ -31,41 +31,38 @@ Companion to [WaveFence](https://github.com/srioo10/WaveFence), which looks at t
 |-- phase7_figures.py           # Paper figure generation
 |-- paper_figures/              # Final figures
 |-- docs/                       # Project report and figure notes
-|-- requirements.txt            # Python dependencies
+|-- pyproject.toml              # package and dependencies
 ```
 
-## Setup
+## Install
+
+Needs Python 3.10 or newer. Install the PyTorch build for your machine first (see pytorch.org), then:
 
 ```bash
-pip install -r requirements.txt
+git clone https://github.com/srioo10/Blind-Spectral-Defense.git
+cd Blind-Spectral-Defense
+python -m venv .venv && source .venv/bin/activate
+pip install -e .                    # add '.[experiments]' to rerun the attack phases (torchattacks)
 ```
 
-The Gradio app expects trained/model artifacts in a `project_data/` directory, including:
+## Build the model and filter profiles
 
-```text
-project_data/
-|-- resnet18_cifar10.pth
-|-- clean_tensors.npy
-|-- clean_labels.npy
-|-- H_lowpass_mean.npy
-|-- H_gaussian_mean.npy
-|-- H_median_mean.npy
-|-- H_bilateral_mean.npy
-```
-
-If these files are not included in the repository, generate them by running the phase scripts in order or provide them separately through GitHub Releases, Git LFS, Hugging Face, or another artifact store.
-
-## Run the Demo
+The trained model and filter profiles are not in git. Two phase scripts make them in `project_data/`:
 
 ```bash
-python -m blind_defense.app
+python phase1_setup.py              # downloads CIFAR-10, fine-tunes ResNet18 for 15 epochs (GPU recommended)
+python phase4_filter_profiles.py    # measures the four filter profiles
 ```
 
-The local app opens at:
+Phases 2, 3, 5, 6 and 7 rerun the attacks, the evaluation and the figures. Run them in order after phase 1.
 
-```text
-http://localhost:7860
+## Run the demo
+
+```bash
+blind-defense                       # opens on http://127.0.0.1:7860
 ```
+
+The app listens on localhost only. Set `BLIND_DEFENSE_HOST=0.0.0.0` to share it on your network.
 
 ## Python API
 
@@ -101,3 +98,21 @@ From the project report (CIFAR-10, ResNet18):
 These results are from the local experimental pipeline and should be reproduced before using the method as a benchmark claim.
 
 Full write-up: [`docs/FINAL_PROJECT_REPORT.md`](docs/FINAL_PROJECT_REPORT.md).
+
+## Tests
+
+```bash
+pip install -e '.[test]'
+python -m pytest
+```
+
+The test runs the whole defence on a random model and a random image, on CPU, with no downloads. CI runs it on
+every push. It checks that the code works, not the numbers above.
+
+## Status
+
+Version 1.0.0. The experiments are finished and written up. See [CHANGELOG.md](CHANGELOG.md).
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
