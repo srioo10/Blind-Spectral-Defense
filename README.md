@@ -106,8 +106,9 @@ pip install -e '.[test]'
 python -m pytest
 ```
 
-The test runs the whole defence on a random model and a random image, on CPU, with no downloads. CI runs it on
-every push. It checks that the code works, not the numbers above.
+The tests run on CPU with no downloads: the whole defence on a random model, the filter score on a known attack pattern,
+the filters on noise, and the attack budgets. CI runs them on every push. They check that the code works, not the
+numbers above.
 
 ## Status
 
