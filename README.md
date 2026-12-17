@@ -111,7 +111,7 @@ every push. It checks that the code works, not the numbers above.
 
 ## Status
 
-Version 1.0.0. The experiments are finished and written up. See [CHANGELOG.md](CHANGELOG.md).
+The experiments are finished and written up.
 
 ## Licence
 
