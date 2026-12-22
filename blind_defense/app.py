@@ -78,7 +78,7 @@ def defend_image(image_input):
             img_np = img_np.transpose(1, 2, 0)
 
         if img_np.ndim != 3 or img_np.shape[2] != 3:
-            return None, None, "❌ Invalid image — expected RGB."
+            return None, None, "Invalid image — expected RGB."
 
         original_u8 = _to_uint8(img_np)
 
@@ -99,7 +99,7 @@ Similarity to the input (SSIM): {result['metrics']['ssim']:.3f}, where 1 is iden
 
     except Exception as e:
         import traceback
-        return None, None, f"❌ Error: {e}\n\n{traceback.format_exc()}"
+        return None, None, f"Error: {e}\n\n{traceback.format_exc()}"
 
     finally:
         gc.collect()
@@ -116,7 +116,7 @@ def batch_defend_images_safe(file_list):
         import traceback
         err_msg = f"Batch processing failed: {type(e).__name__}: {str(e)}\n\n{traceback.format_exc()}"
         print(err_msg)
-        return [], f'{{"error": "{err_msg}"}}', None, f"❌ Batch processing crashed: {str(e)}"
+        return [], f'{{"error": "{err_msg}"}}', None, f"Batch processing crashed: {str(e)}"
 
 
 def _batch_defend_impl(file_list):
@@ -126,22 +126,22 @@ def _batch_defend_impl(file_list):
     Returns: gallery_images, results_json, zip_path, summary_text
     """
     if not file_list:
-        return [], None, None, "❌ No files uploaded."
+        return [], None, None, "No files uploaded."
 
     # file_list may be None, empty, or list of file objects
     if isinstance(file_list, str):
         file_list = [file_list]
     elif file_list is None:
-        return [], None, None, "❌ No files uploaded."
+        return [], None, None, "No files uploaded."
     
     file_list = [f for f in file_list if f is not None]  # Filter None values
     
     if not file_list:
-        return [], None, None, "❌ No valid files uploaded."
+        return [], None, None, "No valid files uploaded."
 
     if len(file_list) > MAX_BATCH_IMAGES:
         return [], None, None, (
-            f"❌ Maximum {MAX_BATCH_IMAGES} images per batch. Got {len(file_list)}."
+            f"Maximum {MAX_BATCH_IMAGES} images per batch. Got {len(file_list)}."
         )
 
     sys     = load_system()
@@ -195,7 +195,7 @@ def _batch_defend_impl(file_list):
     # Summary
     ok    = [r for r in results if "error" not in r]
     fail  = [r for r in results if "error"     in r]
-    summary = f"✅ Processed {len(ok)}/{len(results)} images successfully\n\n"
+    summary = f"Processed {len(ok)}/{len(results)} images successfully\n\n"
 
     if ok:
         counts = {}
@@ -206,7 +206,7 @@ def _batch_defend_impl(file_list):
             summary += f"  • {fname:12s}: {cnt:3d} images\n"
 
     if fail:
-        summary += f"\n⚠️  {len(fail)} image(s) failed processing."
+        summary += f"\n {len(fail)} image(s) failed processing."
 
     # JSON + ZIP
     results_json = json.dumps(results, indent=2)
@@ -225,10 +225,10 @@ def _batch_defend_impl(file_list):
         with open(zip_path, "wb") as f:
             f.write(zip_data)
             
-        print(f"✓ Batch ZIP saved to temp: {zip_path}")
+        print(f"Batch ZIP saved to temp: {zip_path}")
     except Exception as e:
-        print(f"✗ ZIP creation failed: {e}")
-        summary += f"\n⚠️  Failed to create ZIP: {e}"
+        print(f"ZIP creation failed: {e}")
+        summary += f"\n Failed to create ZIP: {e}"
         zip_path = None
 
     gc.collect()
@@ -276,7 +276,7 @@ def _load_cifar10_test_images():
         }
         return _demo_images_cache
     except Exception as e:
-        print(f"⚠️ Could not load CIFAR-10 test images: {e}")
+        print(f"Could not load CIFAR-10 test images: {e}")
         return None
 
 
@@ -325,7 +325,7 @@ def adversarial_defense_demo(attack_type="fgsm", test_image_idx=None):
         test_idx = int(test_image_idx)
         data = _load_cifar10_test_images()
         if data is None or test_idx >= len(data["tensors"]):
-            return None, None, None, "❌ Could not load CIFAR-10 test image."
+            return None, None, None, "Could not load CIFAR-10 test image."
         
         # Get tensor (CHW normalized) and denormalize
         tensor = data["tensors"][test_idx]  # CHW normalized
@@ -377,7 +377,7 @@ Shown: the {defense_result['filter_selected']} cleanup. The attack type is never
     
     except Exception as e:
         import traceback
-        return None, None, None, f"❌ Error: {e}\n\n{traceback.format_exc()}"
+        return None, None, None, f"Error: {e}\n\n{traceback.format_exc()}"
     
     finally:
         gc.collect()
@@ -387,10 +387,10 @@ Shown: the {defense_result['filter_selected']} cleanup. The attack type is never
 
 # ── UI ────────────────────────────────────────────────────────────────────────
 def create_interface():
-    with gr.Blocks(title="Blind Spectral Defense", theme=gr.themes.Soft()) as demo:
+    with gr.Blocks(title="Blind Spectral Defense") as demo:
 
         # ═══════════════════════════════════════════════════════════════════
-        with gr.Tab("🔰 Single Image Defense"):
+        with gr.Tab("Single Image Defense"):
             gr.Markdown("""
             # Blind Spectral Defense
             Give it an image that may have been tampered with to fool a classifier. It cleans the image four mild ways, lets the classifier vote on
@@ -403,17 +403,17 @@ def create_interface():
                 with gr.Column(scale=1):
                     image_input     = gr.Image(label="Upload Image", type="pil",
                                                sources=["upload", "clipboard"])
-                    defend_btn = gr.Button("🔰 Defend Image", variant="primary", size="lg")
+                    defend_btn = gr.Button("Defend Image", variant="primary", size="lg")
 
             with gr.Row():
                 with gr.Column(scale=1):
-                    gr.Markdown("### 📷 Original")
+                    gr.Markdown("### Original")
                     image_original = gr.Image(label="Input", type="numpy", interactive=False)
                 with gr.Column(scale=1):
-                    gr.Markdown("### 🛡️ Defended")
+                    gr.Markdown("### Defended")
                     image_output   = gr.Image(label="Output", type="numpy", interactive=False)
 
-            gr.Markdown("### 📊 Analysis")
+            gr.Markdown("### Analysis")
             metrics_output = gr.Textbox(label="Metrics & Filter Selection",
                                         lines=14, max_lines=20)
 
@@ -424,7 +424,7 @@ def create_interface():
             )
 
         # ═══════════════════════════════════════════════════════════════════
-        with gr.Tab("🎯 Adversarial Defense Demo"):
+        with gr.Tab("Adversarial Defense Demo"):
             gr.Markdown("""
             # Attack it, then defend it
             Pick a CIFAR-10 test image and an attack. You'll see what the classifier says before the attack, after it, and after the defence.
@@ -445,26 +445,26 @@ def create_interface():
                         choices=["fgsm", "pgd"],
                         value="fgsm",
                         label="Attack Type",
-                        info="FGSM=fast ε=0.1, PGD=stronger ε=0.1"
+                        info="FGSM is one step, PGD is twenty. Both change each pixel by at most 0.03"
                     )
-                    demo_btn = gr.Button("⚔️ Run Attack → Defense", variant="primary", size="lg")
+                    demo_btn = gr.Button("Run Attack → Defense", variant="primary", size="lg")
             
             demo_image_input = None  # Not used when using slider
 
             with gr.Row():
                 with gr.Column(scale=1, min_width=300):
-                    gr.Markdown("### 1️⃣ Clean Image")
+                    gr.Markdown("### 1. Clean Image")
                     demo_image_clean = gr.Image(label="Input", type="numpy", interactive=False)
                     
                 with gr.Column(scale=1, min_width=300):
-                    gr.Markdown("### 2️⃣ After Attack")
+                    gr.Markdown("### 2. After Attack")
                     demo_image_adv = gr.Image(label="Adversarial", type="numpy", interactive=False)
                     
                 with gr.Column(scale=1, min_width=300):
-                    gr.Markdown("### 3️⃣ After Defense")
+                    gr.Markdown("### 3. After Defense")
                     demo_image_def = gr.Image(label="Defended", type="numpy", interactive=False)
 
-            gr.Markdown("### 📊 Detailed Results")
+            gr.Markdown("### Detailed Results")
             demo_results = gr.Textbox(label="Classification & Filter Analysis",
                                       lines=20, max_lines=30)
 
@@ -475,24 +475,24 @@ def create_interface():
             )
 
         # ═══════════════════════════════════════════════════════════════════
-        with gr.Tab("📦 Batch Processing"):
+        with gr.Tab("Batch Processing"):
             gr.Markdown("""
-            # 📦 Batch Processing
+            # Batch Processing
             Upload multiple images (max {MAX_BATCH_IMAGES}) for automated defense.
             Results exported as JSON.
             """.replace("{MAX_BATCH_IMAGES}", str(MAX_BATCH_IMAGES)))
 
             file_upload = gr.File(label="Upload Images", file_count="multiple",
                                   file_types=["image"])
-            batch_btn   = gr.Button("⚙️ Process Batch", variant="primary", size="lg")
+            batch_btn   = gr.Button("Process Batch", variant="primary", size="lg")
 
             summary_output = gr.Textbox(label="Processing Summary", lines=10, max_lines=15)
 
-            gr.Markdown("### 🖼️ Gallery")
+            gr.Markdown("### Gallery")
             gallery_output = gr.Gallery(label="Defended Images", columns=4, rows=2,
                                         object_fit="scale-down", height="auto")
 
-            gr.Markdown("### 📥 Export")
+            gr.Markdown("### Export")
             with gr.Row():
                 results_json_output = gr.Textbox(label="Results JSON", lines=10, max_lines=20)
                 download_btn        = gr.File(label="Download Results ZIP")

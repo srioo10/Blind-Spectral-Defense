@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "blind-spectral-defense"
 version = "1.0.0"
-description = "Adversarial image defense that picks a filter per image from the estimated attack spectrum, without knowing the attack"
+description = "Cleans adversarial images before the classifier sees them, by letting it vote on four mildly cleaned copies"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"

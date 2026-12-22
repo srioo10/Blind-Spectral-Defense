@@ -1,40 +1,28 @@
 # Blind Spectral Defense
 
-**Cleans adversarial images before they reach the classifier, without knowing which attack was used. It estimates the attack's noise spectrum from the model's gradients and picks the filter that removes that noise while keeping the image.**
+**Cleans images that were tampered with to fool a classifier, without knowing which attack was used.**
 
-![Attacked images before and after the chosen filter](paper_figures/fig5_visual_grid.png)
+![Attacked images before and after cleaning](paper_figures/fig5_visual_grid.png)
 
-Most input-filter defenses apply one fixed filter to every image. Attacks differ, though: some hide noise in fine texture, others in smoother patterns. This project scores four classic filters (low-pass, Gaussian, median, bilateral) per image with a selectivity ratio, `S_sel = attack overlap / image destruction`, and applies the best one.
+An adversarial attack changes each pixel a little, tuned so that the classifier sees something else. That tuning is fragile. This defence cleans the image
+four mild ways (bilateral, bilateral + median, bilateral + Gaussian, JPEG), shows the classifier all four and averages what it says. The attack rarely
+survives all of them, and the object always does.
 
-Companion to [WaveFence](https://github.com/srioo10/WaveFence), which looks at the same frequency view from the model's side.
+How often the classifier is right, on 1000 CIFAR-10 test images with every pixel changed by at most 8/255:
 
-## Highlights
+| | no attack | FGSM | PGD | Square (sees only the output) |
+|---|---|---|---|---|
+| no defence | **95%** | 27% | 0% | 6% |
+| first version of this project | 65% | 28% | 18% | 50% |
+| best single filter on average (bilateral + Gaussian) | 75% | 54% | 60% | 69% |
+| **the vote** | 86% | **55%** | 57% | **78%** |
 
-- Blind perturbation estimation from model gradients
-- Adaptive filter selection without attack labels
-- Selectivity ratio: `S_sel = attack overlap / image destruction`
-- Four defense filters: low-pass, Gaussian, median, and bilateral
-- CIFAR-10 experiments against FGSM, PGD, DeepFool, CW, and unseen Square Attack
-- Gradio interface for single-image, batch, and attack-defense demos
+The images and the pass rule ([`results/vote_rule.md`](results/vote_rule.md)) were fixed before scoring, and the classifier isn't one I trained. `python evaluate.py` repeats it in a few CPU hours.
 
-## Project Structure
+**What it doesn't stop:** an attacker who has the model *and* knows about the vote. Sending the attack through all four cleanups brings it down to 12%. For that you
+need adversarial training. This is for attacks made without knowing the defence, or for a classifier you can't retrain. It also costs four passes through the model and 9 points on clean images.
 
-```text
-.
-|-- blind_defense/              # Deployable Python module and Gradio app
-|-- phase1_setup.py             # Dataset/model setup
-|-- phase2_attacks.py           # Adversarial attack generation
-|-- phase3_blind_estimator.py   # Blind perturbation estimation
-|-- phase4_filter_profiles.py   # Defense filter profiling
-|-- phase5_spectral_overlap.py  # S_sel metric validation
-|-- phase6_validation.py        # Defense validation and ablations
-|-- phase7_figures.py           # Paper figure generation
-|-- paper_figures/              # Final figures
-|-- docs/                       # Project report and figure notes
-|-- pyproject.toml              # package and dependencies
-```
-
-## Install
+## Try it
 
 Needs Python 3.10 or newer. Install the PyTorch build for your machine first (see pytorch.org), then:
 
@@ -42,62 +30,34 @@ Needs Python 3.10 or newer. Install the PyTorch build for your machine first (se
 git clone https://github.com/srioo10/Blind-Spectral-Defense.git
 cd Blind-Spectral-Defense
 python -m venv .venv && source .venv/bin/activate
-pip install -e .                    # add '.[experiments]' to rerun the attack phases (torchattacks)
-```
-
-## Build the model and filter profiles
-
-The trained model and filter profiles are not in git. Two phase scripts make them in `project_data/`:
-
-```bash
-python phase1_setup.py              # downloads CIFAR-10, fine-tunes ResNet18 for 15 epochs (GPU recommended)
-python phase4_filter_profiles.py    # measures the four filter profiles
-```
-
-Phases 2, 3, 5, 6 and 7 rerun the attacks, the evaluation and the figures. Run them in order after phase 1.
-
-## Run the demo
-
-```bash
+pip install -e .
 blind-defense                       # opens on http://127.0.0.1:7860
 ```
 
-The app listens on localhost only. Set `BLIND_DEFENSE_HOST=0.0.0.0` to share it on your network.
-
-## Python API
+The demo attacks a CIFAR-10 image in front of you and then defends it. The first start downloads a trained ResNet18 (43 MB), so there's nothing to train.
+It listens on localhost only; set `BLIND_DEFENSE_HOST=0.0.0.0` to share it on your network.
 
 ```python
 from blind_defense import BlindDefenseSystem
 
-system = BlindDefenseSystem("project_data")
-result = system.defend(image_hwc, image_format="hwc")
-
-print(result["filter_selected"])
-print(result["S_scores"])
-defended_image = result["defended_image"]
+result = BlindDefenseSystem().defend(image)      # (32, 32, 3), float32 in [0, 1]
+result["label"], result["confidence"]            # what the vote says it is
+result["defended_image"]                         # the cleaned copy that backs the winner most
 ```
 
-## Method Summary
+Already have a classifier? `blind_defense.vote(model, batch)` works with any PyTorch model that takes CIFAR-normalized images.
 
-1. Estimate an adversarial perturbation from gradients without using a clean reference image.
-2. Convert the perturbation and image signal into radial spectral profiles.
-3. Score each defense filter with `S_sel`.
-4. Select the filter with the highest score.
-5. Apply the selected filter and return the defended image.
+## The first version, and why it's gone
 
-## Reported Results
+This started as a frequency idea: estimate the attack's spectrum from the model's gradients, then pick the one filter that removes the most attack and the least
+image (`S_sel`). When I tested it on a classifier it wasn't built with, it did worse than picking a filter at random, because the gradient says little about
+the attack and the score always liked the two strongest blurs. Knowing the best filter for each image would have scored 58 to 91%, so filters weren't the problem, choosing one was.
+Voting doesn't have to choose.
 
-From the project report (CIFAR-10, ResNet18):
+The old method is still there as `defend(image, method="spectral")`. Its study is in [`docs/FINAL_PROJECT_REPORT.md`](docs/FINAL_PROJECT_REPORT.md), with numbers from its own
+classifier, and the `phase1` to `phase7` scripts reproduce it (`pip install -e '.[experiments]'`).
 
-- Baseline CIFAR-10 model accuracy: 94.70%
-- Average blind-estimation improvement over random baseline: 45% KL reduction
-- Per-attack S_sel correlation with defense effectiveness: above 0.98
-- Main defense recovery: about +10% above no defense
-- Unseen Square Attack recovery: about +22%
-
-These results are from the local experimental pipeline and should be reproduced before using the method as a benchmark claim.
-
-Full write-up: [`docs/FINAL_PROJECT_REPORT.md`](docs/FINAL_PROJECT_REPORT.md).
+Companion to [WaveFence](https://github.com/srioo10/WaveFence), which looks at the same problem from the model's side.
 
 ## Tests
 
@@ -106,13 +66,9 @@ pip install -e '.[test]'
 python -m pytest
 ```
 
-The tests run on CPU with no downloads: the whole defence on a random model, the filter score on a known attack pattern,
-the filters on noise, and the attack budgets. CI runs them on every push. They check that the code works, not the
+The tests run on CPU with no downloads: the whole defence on a random model, the vote with a fooled view,
+the old filter score on a known attack pattern, the filters on noise, and the attack budgets. CI runs them on every push. They check that the code works, not the
 numbers above.
-
-## Status
-
-The experiments are finished and written up.
 
 ## Licence
 
