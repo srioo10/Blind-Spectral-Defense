@@ -17,7 +17,8 @@ import numpy as np
 import torch
 from PIL import Image
 
-from .pipeline import BlindDefenseSystem, ResNet18_CIFAR
+from .filters import normalize
+from .pipeline import BlindDefenseSystem, CLASSES
 from .attacks import generate_attack, classify_image
 
 # ── Config ───────────────────────────────────────────────────────────────────
@@ -33,7 +34,7 @@ def load_system():
     global system
     if system is None:
         print("Loading Blind Defense System...")
-        system = BlindDefenseSystem(str(PROJECT_DATA_DIR), device="cpu")
+        system = BlindDefenseSystem(str(PROJECT_DATA_DIR) if (PROJECT_DATA_DIR / "resnet18_cifar10.pth").exists() else None)
     return system
 
 
@@ -51,8 +52,12 @@ def _to_uint8(img_hwc_01):
     return (np.clip(img_hwc_01, 0, 1) * 255).astype(np.uint8)
 
 
+def _ranked(scores, top=4):
+    return "\n".join(f"  {k:12s} {v:6.1%}" for k, v in sorted(scores.items(), key=lambda x: -x[1])[:top])
+
+
 # ── Single-image defense ──────────────────────────────────────────────────────
-def defend_image(image_input, attack_type_dropdown=None):
+def defend_image(image_input):
     """
     Gradio callback for single-image tab.
 
@@ -83,33 +88,12 @@ def defend_image(image_input, attack_type_dropdown=None):
         # result["defended_image"] is already HWC [0,1]
         defended_u8 = _to_uint8(result["defended_image"])
 
-        filter_name = result["filter_selected"]
-        S_scores    = result["S_scores"]
-        ssim_score  = result["metrics"]["ssim"]
+        metrics_text = f"""Looks like: {result['label']} ({result['confidence']:.0%})
 
-        # Ranked scores with dynamic highlight
-        ranked = sorted(S_scores.items(), key=lambda x: x[1], reverse=True)
-        scores_lines = "\n      ".join(
-            f"• {name:12s}: {score:.4f}" + (" ← Selected" if name == filter_name else "")
-            for name, score in ranked
-        )
+{_ranked(result['scores'])}
 
-        metrics_text = f"""
-╔════════════════════════════════════════╗
-║   BLIND DEFENSE RESULT                 ║
-╚════════════════════════════════════════╝
-
-✓ FILTER SELECTED:  {filter_name.upper()}
-
-Selectivity Scores (S_sel) — ranked:
-      {scores_lines}
-
-Image Quality:
-  • SSIM:  {ssim_score:.4f}  (structural similarity, 1.0 = identical)
-
-Note: Higher S_sel = filter selectively suppresses attack
-      while preserving image content.
-"""
+Cleaned with: {result['filter_selected']} (the cleanup that backs the winning class most)
+Similarity to the input (SSIM): {result['metrics']['ssim']:.3f}, where 1 is identical"""
 
         return original_u8, defended_u8, metrics_text
 
@@ -183,13 +167,14 @@ def _batch_defend_impl(file_list):
 
             defended_u8   = _to_uint8(result["defended_image"])
             gallery_thumb = Image.fromarray(defended_u8).resize((128, 128), Image.Resampling.LANCZOS)
-            gallery.append((np.array(gallery_thumb), f"[{idx+1}] {result['filter_selected'].upper()}"))
+            gallery.append((np.array(gallery_thumb), f"[{idx+1}] {result['label']}"))
 
             results.append({
                 "image_id":        idx,
                 "filename":        filename,
+                "label":           result["label"],
+                "confidence":      result["confidence"],
                 "filter_selected": result["filter_selected"],
-                "S_scores":        {k: float(v) for k, v in result["S_scores"].items()},
                 "ssim":            float(result["metrics"]["ssim"]),
             })
 
@@ -215,8 +200,8 @@ def _batch_defend_impl(file_list):
     if ok:
         counts = {}
         for r in ok:
-            counts[r["filter_selected"]] = counts.get(r["filter_selected"], 0) + 1
-        summary += "Filter Selection Distribution:\n"
+            counts[r["label"]] = counts.get(r["label"], 0) + 1
+        summary += "What they look like:\n"
         for fname, cnt in sorted(counts.items(), key=lambda x: -x[1]):
             summary += f"  • {fname:12s}: {cnt:3d} images\n"
 
@@ -267,14 +252,14 @@ def _load_cifar10_test_images():
         return _demo_images_cache
     
     try:
-        test_tensors = np.load(str(PROJECT_DATA_DIR / "clean_tensors.npy"))
-        test_labels = np.load(str(PROJECT_DATA_DIR / "clean_labels.npy"))
-        
-        CIFAR_CLASSES = [
-            "airplane", "automobile", "bird", "cat", "deer",
-            "dog", "frog", "horse", "ship", "truck"
-        ]
-        
+        if (PROJECT_DATA_DIR / "clean_tensors.npy").exists():
+            test_tensors, test_labels = np.load(str(PROJECT_DATA_DIR / "clean_tensors.npy")), np.load(str(PROJECT_DATA_DIR / "clean_labels.npy"))
+        else:
+            from torchvision.datasets import CIFAR10
+            d = CIFAR10(str(Path.home() / ".cache/blind-defense"), train=False, download=True)      # 170 MB, once
+            test_tensors, test_labels = np.stack([normalize(im.astype(np.float32) / 255) for im in d.data[:20]]), d.targets[:20]
+        CIFAR_CLASSES = CLASSES
+
         # Create index choices: "0: airplane", "1: bird", etc
         # Limit to first 20 for UI simplicity
         choices = []
@@ -329,15 +314,8 @@ def adversarial_defense_demo(attack_type="fgsm", test_image_idx=None):
     try:
         sys = load_system()
         
-        # Load model for classification
-        model = ResNet18_CIFAR()
-        checkpoint_path = PROJECT_DATA_DIR / "resnet18_cifar10.pth"
-        if checkpoint_path.exists():
-            ckpt = torch.load(str(checkpoint_path), map_location="cpu", weights_only=True)
-            model.model.load_state_dict(ckpt)
-        model = model.to("cpu")
-        model.eval()
-        
+        model = sys.model
+
         # ──────────────────────────────────────────────────────────────────────
         # LOAD CIFAR-10 TEST IMAGE
         # ──────────────────────────────────────────────────────────────────────
@@ -379,61 +357,22 @@ def adversarial_defense_demo(attack_type="fgsm", test_image_idx=None):
         defended_img = defense_result["defended_image"]
         defended_u8 = _to_uint8(defended_img)
         
-        def_idx, def_name, def_conf, _ = classify_image(defended_img, model, "cpu")
+        def_name, def_conf = defense_result["label"], defense_result["confidence"]
         
-        defense_success = (def_idx == clean_idx)
+        defense_success = (def_name == clean_name)
         
         # ══════════════════════════════════════════════════════════════════════
         # 4. BUILD RESULTS TEXT
         # ══════════════════════════════════════════════════════════════════════
-        filter_name = defense_result["filter_selected"]
-        S_scores = defense_result["S_scores"]
-        
-        # Ranked filter scores
-        ranked = sorted(S_scores.items(), key=lambda x: x[1], reverse=True)
-        scores_lines = "\n      ".join(
-            f"• {name:12s}: {score:.4f}" + (" ← Selected" if name == filter_name else "")
-            for name, score in ranked
-        )
-        
-        results_text = f"""
-╔═══════════════════════════════════════════════════════════════╗
-║   ADVERSARIAL DEFENSE DEMONSTRATION                          ║
-╚═══════════════════════════════════════════════════════════════╝
+        results_text = f"""1. Clean image:    {clean_name} ({clean_conf:.0%})
+2. After {attack_type.upper()}:     {adv_name} ({adv_conf:.0%})   {'the classifier is fooled' if attack_success else 'the attack did nothing here'}
+3. After defence:  {def_name} ({def_conf:.0%})   {'recovered' if defense_success else 'still wrong'}
 
-┌─ STEP 1: CLEAN IMAGE (Ground Truth) ────────────────────────┐
-  Classification: {clean_name.upper():20s}  Confidence: {clean_conf:.1%}
-└─────────────────────────────────────────────────────────────┘
+The vote:
+{_ranked(defense_result['scores'])}
 
-┌─ STEP 2: ADVERSARIAL ATTACK ({attack_type.upper()}) ──────────────────────────────┐
-  Attack Generated:     {'✓ YES' if attack_success else '✗ NO'}
-  Predicted Class:      {adv_name.upper():20s}  Confidence: {adv_conf:.1%}
-  Attack Success:       {'✅ ATTACK FOOLED CLASSIFIER' if attack_success else '❌ Attack ineffective'}
-└─────────────────────────────────────────────────────────────┘
+Shown: the {defense_result['filter_selected']} cleanup. The attack type is never told to the defence."""
 
-┌─ STEP 3: BLIND DEFENSE (Adaptive Filter Selection) ──────────┐
-  Filter Selected:      {filter_name.upper()}
-
-  Selectivity Scores (S_sel) — ranked:
-      {scores_lines}
-  
-  Predicted Class:      {def_name.upper():20s}  Confidence: {def_conf:.1%}
-  Defense Success:      {'✅ DEFENSE RECOVERED ACCURACY' if defense_success else '⚠️  Defense incomplete'}
-└─────────────────────────────────────────────────────────────┘
-
-╔═══════════════════════════════════════════════════════════════╗
-║   KEY INSIGHT                                                 ║
-╚═══════════════════════════════════════════════════════════════╝
-
-This demo shows the core innovation:
-  1. System BLINDLY estimates the attack structure from image gradients
-  2. NO attack type classifier or clean image reference needed
-  3. S_sel metric intelligently picks the BEST FILTER for that specific attack
-  4. Result: Adaptive defense that recovers classifier accuracy
-
-Compare to static defenses (always apply median) — this adapts per image/attack.
-"""
-        
         return clean_u8, adv_u8, defended_u8, results_text
     
     except Exception as e:
@@ -453,26 +392,17 @@ def create_interface():
         # ═══════════════════════════════════════════════════════════════════
         with gr.Tab("🔰 Single Image Defense"):
             gr.Markdown("""
-            # 🛡️ Blind Spectral Defense System
-            **Adaptive adversarial defense — no attack knowledge required.**
+            # Blind Spectral Defense
+            Give it an image that may have been tampered with to fool a classifier. It cleans the image four mild ways, lets the classifier vote on
+            the results, and shows the class that wins. It never needs to know which attack was used.
 
-            Upload any image. The system will:
-            1. Estimate the adversarial perturbation (blindly, without a clean reference)
-            2. Score 4 defense filters using the Selectivity Ratio S_sel
-            3. Apply the best filter automatically
-            4. Return the defended image + analysis
+            The classifier knows the ten CIFAR-10 classes: airplane, automobile, bird, cat, deer, dog, frog, horse, ship and truck.
             """)
 
             with gr.Row():
                 with gr.Column(scale=1):
                     image_input     = gr.Image(label="Upload Image", type="pil",
                                                sources=["upload", "clipboard"])
-                    attack_dropdown = gr.Dropdown(
-                        choices=["Auto-detect", "FGSM", "PGD", "DeepFool", "CW"],
-                        value="Auto-detect",
-                        label="Attack Type (optional)",
-                        info="Leave on Auto-detect unless you know the attack",
-                    )
                     defend_btn = gr.Button("🔰 Defend Image", variant="primary", size="lg")
 
             with gr.Row():
@@ -487,39 +417,17 @@ def create_interface():
             metrics_output = gr.Textbox(label="Metrics & Filter Selection",
                                         lines=14, max_lines=20)
 
-            gr.Markdown("""
-            ---
-            ### How it works
-            **S_sel = Overlap / Destruction**
-            - **Overlap** — fraction of attack energy the filter suppresses
-            - **Destruction** — fraction of image energy the filter destroys
-            - High S_sel 🟢 → selective (good)   |   Low S_sel 🔴 → blunt (bad)
-            """)
-
             defend_btn.click(
                 fn=defend_image,
-                inputs=[image_input, attack_dropdown],
+                inputs=[image_input],
                 outputs=[image_original, image_output, metrics_output],
             )
 
         # ═══════════════════════════════════════════════════════════════════
         with gr.Tab("🎯 Adversarial Defense Demo"):
             gr.Markdown("""
-            # ⚔️ Adversarial Defense in Action
-            
-            See how the system defeats adversarial attacks:
-            1. **Clean Image** → Classifier predicts correctly
-            2. **Attack Applied** → Classifier gets fooled ❌
-            3. **Blind Defense** → Classifier recovers ✅
-            
-            The system estimates the attack's frequency signature blindly (no clean ref, no attack knowledge) 
-            and selects the optimal filter automatically.
-            
-            ### 📝 Model Information
-            - **Model**: ResNet18_CIFAR (trained on CIFAR-10 32×32 images)
-            - **10 Classes**: airplane, automobile, bird, cat, deer, dog, frog, horse, ship, truck
-            - **Confidence**: Softmax probability (0-100%)
-            - **Best Results**: Use CIFAR-10 test images (below) for reliable attack demonstration
+            # Attack it, then defend it
+            Pick a CIFAR-10 test image and an attack. You'll see what the classifier says before the attack, after it, and after the defence.
             """)
 
             with gr.Row():

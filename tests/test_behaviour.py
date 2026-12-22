@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from blind_defense.attacks import fgsm_attack, pgd_attack
-from blind_defense.filters import FILTERS, apply_filter, denormalize, normalize
+from blind_defense.filters import FILTERS, VIEWS, apply_filter, denormalize, normalize
 from blind_defense.pipeline import ResNet18_CIFAR
 from blind_defense.selector import compute_S_selectivity, select_filter
 
@@ -37,8 +37,8 @@ def test_filter_removes_high_frequency_noise(name):
 
 
 def test_every_filter_keeps_shape_and_range():
-    for name in FILTERS:
-        out = denormalize(apply_filter(normalize(SMOOTH), name))
+    for name in {**FILTERS, **VIEWS}:
+        out = denormalize({**FILTERS, **VIEWS}[name](normalize(SMOOTH)))
         assert out.shape == SMOOTH.shape and 0 <= out.min() and out.max() <= 1
 
 

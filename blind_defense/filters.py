@@ -126,10 +126,26 @@ FILTERS = {
 }
 
 
+def jpeg_filter(img_chw_normalized, quality=50):
+    """JPEG round trip: throws away what the eye wouldn't miss, which is where most of an attack sits."""
+    u8 = (denormalize(img_chw_normalized) * 255).round().astype(np.uint8)
+    out = cv2.imdecode(cv2.imencode(".jpg", u8[:, :, ::-1], [cv2.IMWRITE_JPEG_QUALITY, quality])[1], cv2.IMREAD_COLOR)[:, :, ::-1]
+    return normalize(out.astype(np.float32) / 255.0)
+
+
+# What the vote looks at: bilateral first takes the noise off flat areas, then a light blur breaks up what's left at the edges.
+VIEWS = {
+    "bilateral":          bilateral_filter,
+    "bilateral+median":   lambda im: median_filter(bilateral_filter(im), 3),
+    "bilateral+gaussian": lambda im: gaussian_filter(bilateral_filter(im)),
+    "jpeg":               jpeg_filter,
+}
+
+
 def apply_filter(img_chw_normalized, filter_name):
     if filter_name not in FILTERS:
         raise ValueError(f"Unknown filter '{filter_name}'. Options: {list(FILTERS)}")
     return FILTERS[filter_name](img_chw_normalized)
 
 
-__all__ = ["apply_filter", "FILTERS", "denormalize", "normalize", "CIFAR_MEAN", "CIFAR_STD"]
+__all__ = ["apply_filter", "FILTERS", "VIEWS", "denormalize", "normalize", "CIFAR_MEAN", "CIFAR_STD"]
