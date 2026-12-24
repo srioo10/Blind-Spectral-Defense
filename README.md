@@ -1,30 +1,32 @@
 # Blind Spectral Defense
 
-**Cleans images that were tampered with to fool a classifier, without knowing which attack was used.**
+**Helps an image classifier see through images that were changed to fool it.**
 
-![Attacked images before and after cleaning](paper_figures/fig5_visual_grid.png)
+An attacker can change an image so little that you don't notice, and the classifier suddenly sees something else. The trick is fragile, though. This cleans the image in four mild ways, shows the classifier all four and lets them vote. An answer it's surer about counts for more.
 
-An adversarial attack changes each pixel a little, tuned so that the classifier sees something else. That tuning is fragile. This defence cleans the image
-four mild ways (bilateral, bilateral + median, bilateral + Gaussian, JPEG), shows the classifier all four and averages what it says. The attack rarely
-survives all of them, and the object always does.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/vote-dark.png">
+  <img src="docs/vote-light.png" width="800" alt="Three attacked images and what the classifier says about each cleaned copy. The vote gets the cat and the ship right again. The airplane still fools it.">
+</picture>
 
-How often the classifier is right, on 1000 CIFAR-10 test images with every pixel changed by at most 8/255:
+The vote saves the cat and the ship here. The airplane still fools it.
 
-| | no attack | FGSM | PGD | Square (sees only the output) |
-|---|---|---|---|---|
-| no defence | **95%** | 27% | 0% | 6% |
-| first version of this project | 65% | 28% | 18% | 50% |
-| best single filter on average (bilateral + Gaussian) | 75% | 54% | 60% | 69% |
-| **the vote** | 86% | **55%** | 57% | **78%** |
+## How well does it work?
 
-The images and the pass rule ([`results/vote_rule.md`](results/vote_rule.md)) were fixed before scoring, and the classifier isn't one I trained. `python evaluate.py` repeats it in a few CPU hours.
+1000 CIFAR-10 images, with the classifier's score before and after:
 
-**What it doesn't stop:** an attacker who has the model *and* knows about the vote. Sending the attack through all four cleanups brings it down to 12%. For that you
-need adversarial training. This is for attacks made without knowing the defence, or for a classifier you can't retrain. It also costs four passes through the model and 9 points on clean images.
+| | Without | With the vote |
+|---|---|---|
+| PGD, a strong attack | 0% | **57%** |
+| FGSM, a quick one | 27% | **55%** |
+| Square, which only sees the answers | 6% | **78%** |
+| images nobody attacked | 95% | 86% |
+
+The last row is the price: it gets 9 points worse on normal images. The test's rules were [written down first](results/vote_rule.md).
 
 ## Try it
 
-Needs Python 3.10 or newer. Install the PyTorch build for your machine first (see pytorch.org), then:
+You need Python 3.10 or newer.
 
 ```bash
 git clone https://github.com/srioo10/Blind-Spectral-Defense.git
@@ -34,42 +36,23 @@ pip install -e .
 blind-defense                       # opens on http://127.0.0.1:7860
 ```
 
-The demo attacks a CIFAR-10 image in front of you and then defends it. The first start downloads a trained ResNet18 (43 MB), so there's nothing to train.
-It listens on localhost only; set `BLIND_DEFENSE_HOST=0.0.0.0` to share it on your network.
+The demo attacks an image in front of you and then defends it. It downloads a trained model (43 MB) the first time.
+
+In your own code, with any PyTorch model that takes CIFAR-normalized images:
 
 ```python
-from blind_defense import BlindDefenseSystem
-
-result = BlindDefenseSystem().defend(image)      # (32, 32, 3), float32 in [0, 1]
-result["label"], result["confidence"]            # what the vote says it is
-result["defended_image"]                         # the cleaned copy that backs the winner most
+from blind_defense import vote
+probabilities, best_view, cleaned = vote(model, batch)
 ```
 
-Already have a classifier? `blind_defense.vote(model, batch)` works with any PyTorch model that takes CIFAR-normalized images.
+## Limits
 
-## The first version, and why it's gone
+- **An attacker who knows about the vote still wins.** Attacking all four copies at once brings it down to 12%. Against that you need adversarial training.
+- It runs the model four times per image.
+- It was tested on small images (CIFAR-10) with one classifier.
 
-This started as a frequency idea: estimate the attack's spectrum from the model's gradients, then pick the one filter that removes the most attack and the least
-image (`S_sel`). When I tested it on a classifier it wasn't built with, it did worse than picking a filter at random, because the gradient says little about
-the attack and the score always liked the two strongest blurs. Knowing the best filter for each image would have scored 58 to 91%, so filters weren't the problem, choosing one was.
-Voting doesn't have to choose.
+It began as something else, and that version did worse than picking at random. [What went wrong](docs/first-version.md).
 
-The old method is still there as `defend(image, method="spectral")`. Its study is in [`docs/FINAL_PROJECT_REPORT.md`](docs/FINAL_PROJECT_REPORT.md), with numbers from its own
-classifier, and the `phase1` to `phase7` scripts reproduce it (`pip install -e '.[experiments]'`).
+Sister project: [WaveFence](https://github.com/srioo10/WaveFence), which measures how easy a model is to fool.
 
-Companion to [WaveFence](https://github.com/srioo10/WaveFence), which looks at the same problem from the model's side.
-
-## Tests
-
-```bash
-pip install -e '.[test]'
-python -m pytest
-```
-
-The tests run on CPU with no downloads: the whole defence on a random model, the vote with a fooled view,
-the old filter score on a known attack pattern, the filters on noise, and the attack budgets. CI runs them on every push. They check that the code works, not the
-numbers above.
-
-## Licence
-
-MIT, see [LICENSE](LICENSE).
+MIT licence. By Sooraj S.
